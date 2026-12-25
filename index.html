@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Focusra — Find your focus</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --surface: #ffffff; --text: #181b20; --muted: #68707d;
+      --accent: #3b5bdb; --border: #e5e8ef; --shadow: 0 20px 50px rgba(24,27,32,0.06);
+    }
+    [data-theme="dark"] {
+      --bg: #0f1116; --surface: #161a22; --text: #f1f3f8; --muted: #939cad;
+      --accent: #5c7cfa; --border: #252b38; --shadow: 0 20px 50px rgba(0,0,0,0.4);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .app {
+      width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 28px; padding: 28px 24px; text-align: center; box-shadow: var(--shadow);
+    }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+    .brand { font-size: 13px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+    .pill {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    }
+    h1 { font-size: 24px; font-weight: 600; margin-bottom: 16px; }
+    .task-input {
+      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 14px; margin-bottom: 18px; outline: none;
+    }
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: var(--bg); padding: 5px; border-radius: 14px; margin-bottom: 24px;
+    }
+    .tab {
+      border: none; background: transparent; padding: 10px 6px; border-radius: 10px;
+      font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer;
+    }
+    .tab.active { background: var(--surface); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .clock { font-size: 64px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin: 12px 0 24px; }
+    .controls { display: flex; gap: 10px; justify-content: center; margin-bottom: 24px; }
+    .btn-primary {
+      background: var(--accent); color: #fff; border: none; padding: 14px 36px;
+      border-radius: 999px; font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    .btn-secondary {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      padding: 14px 20px; border-radius: 999px; font-size: 14px; cursor: pointer;
+    }
+    .ambient { border-top: 1px solid var(--border); padding-top: 18px; text-align: left; }
+    .ambient-label { font-size: 12px; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .sound-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .sound-btn {
+      background: var(--bg); color: var(--muted); border: 1px solid var(--border);
+      padding: 10px; border-radius: 12px; font-size: 12.5px; cursor: pointer;
+    }
+    .sound-btn.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="top">
+      <div class="brand">Focusra</div>
+      <button class="pill" id="themeBtn">Dark</button>
+    </div>
+    <h1>Deep work, simplified</h1>
+    <input class="task-input" id="taskInput" placeholder="What are you focusing on?" />
+    <div class="tabs">
+      <button class="tab active" data-min="25">Focus 25m</button>
+      <button class="tab" data-min="5">Short 5m</button>
+      <button class="tab" data-min="15">Long 15m</button>
+    </div>
+    <div class="clock" id="clock">25:00</div>
+    <div class="controls">
+      <button class="btn-primary" id="startBtn">Start</button>
+      <button class="btn-secondary" id="resetBtn">Reset</button>
+    </div>
+    <div class="ambient">
+      <div class="ambient-label"><span>Ambient sound</span><span id="soundStatus">Off</span></div>
+      <div class="sound-grid">
+        <button class="sound-btn" data-sound="off">Silence</button>
+        <button class="sound-btn" data-sound="rain">Soft Noise</button>
+        <button class="sound-btn" data-sound="hum">Warm Hum</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let baseMin = 25, secLeft = 25 * 60, timer = null, running = false;
+    let ctx = null, node = null, gain = null;
+    const $ = (id) => document.getElementById(id);
+    const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+    function stopSound() {
+      if (node) { try { node.stop(); } catch (e) {} node.disconnect(); node = null; }
+      $("soundStatus").textContent = "Off";
+    }
+    function playSound(type) {
+      stopSound();
+      if (type === "off") return;
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === "suspended") ctx.resume();
+      gain = ctx.createGain(); gain.gain.value = 0.05; gain.connect(ctx.destination);
+      if (type === "rain") {
+        const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.4;
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const filter = ctx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 600;
+        src.connect(filter); filter.connect(gain); src.start(); node = src;
+        $("soundStatus").textContent = "Soft Noise";
+      } else {
+        const osc = ctx.createOscillator(); osc.type = "sine"; osc.frequency.value = 110;
+        osc.connect(gain); osc.start(); node = osc;
+        $("soundStatus").textContent = "Warm Hum";
+      }
+    }
+
+    function updateClock() { $("clock").textContent = fmt(secLeft); }
+    function reset() { clearInterval(timer); timer = null; running = false; secLeft = baseMin * 60; updateClock(); $("startBtn").textContent = "Start"; }
+    $("startBtn").onclick = () => {
+      if (running) { clearInterval(timer); running = false; $("startBtn").textContent = "Resume"; return; }
+      running = true; $("startBtn").textContent = "Pause";
+      timer = setInterval(() => {
+        secLeft--; updateClock();
+        if (secLeft <= 0) { clearInterval(timer); running = false; $("startBtn").textContent = "Done"; }
+      }, 1000);
+    };
+    $("resetBtn").onclick = reset;
+    document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+      document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+      t.classList.add("active"); baseMin = Number(t.dataset.min); reset();
+    });
+    document.querySelectorAll(".sound-btn").forEach(b => b.onclick = () => {
+      document.querySelectorAll(".sound-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active"); playSound(b.dataset.sound);
+    });
+    const setTheme = (t) => { document.documentElement.setAttribute("data-theme", t); localStorage.setItem("focusra-theme", t); $("themeBtn").textContent = t === "dark" ? "Light" : "Dark"; };
+    setTheme(localStorage.getItem("focusra-theme") || "light");
+    $("themeBtn").onclick = () => setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  </script>
+</body>
+</html>
